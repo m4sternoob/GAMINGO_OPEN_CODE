@@ -1,246 +1,256 @@
-import androidx.compose.foundation.Image
+package com.m4sternoob.gameingo
+
+import androidx.compose.animation.*
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import com.m4sternoob.gameingo.data.CurriculumData
+import com.m4sternoob.gameingo.model.UnitModel
+import com.m4sternoob.gameingo.model.UserState
+import com.m4sternoob.gameingo.ui.components.DuoButton
+import com.m4sternoob.gameingo.ui.components.DuoButtonVariant
+import com.m4sternoob.gameingo.ui.components.SoundEffectManager
+import com.m4sternoob.gameingo.ui.components.TopNavBar
+import com.m4sternoob.gameingo.ui.screens.*
+import com.m4sternoob.gameingo.ui.theme.*
 
+enum class AppScreen {
+    WORLD_MAP,
+    LESSON,
+    CELEBRATION
+}
+
+/**
+ * Root Gameingo Application Composable.
+ * Coordinates Duolingo-style navigation, state persistence, sound effects, and modals.
+ */
 @Composable
 fun GameingoApp() {
-    MaterialTheme {
-        Surface {
-            SurfaceContainer(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(16.dp),
-                modifier = Modifier.padding(16.dp)
-            ) {
-                TopAppBar()
-                Content()
-            }
-        }
-    }
-}
+    val context = LocalContext.current
+    val coroutineScope = rememberCoroutineScope()
+    val soundManager = remember { SoundEffectManager(context) }
 
-@Composable
-fun TopAppBar() {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        // Byte avatar on cream disc (left edge)
-        ByteAvatar()
-        
-        // Spacer to push chips to the right
-        Spacer(modifier = Modifier.width(24.dp))
-        
-        // Stat chips (XP, Gems, Streak, Hearts) - separate rounded chips
-        StatChip("XP", icon = "bolt", value = 287)
-        StatChip("Gems", icon = "gem", value = 85)
-        StatChip("Streak", icon = "flame", value = 2)
-        StatChip("Hearts", icon = "heart", value = 0)
-    }
-}
-
-@Composable
-fun ByteAvatar() {
-    // Cream disc (150px) protruding above/below bar
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(150.dp)
-            .padding(horizontal = 16.dp),
-        contentAlignment = Alignment.CenterHorizontally
-    ) {
-        // Cream disc background
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(150.dp),
-            color = Color(0.96f, 0.90f, 0.78f),
-            // Byte avatar inside
-            ByteDisc()
-    }
-}
-
-@Composable
-fun ByteDisc() {
-    // Cream disc with Byte avatar
-    Image(
-        painter = painterResource(id = R.drawable.byte_disc),
-        contentDescription = "Byte",
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(150.dp),
-        contentScale = ContentScale.Crop
-    )
-}
-
-@Composable
-fun StatChip(label: String, icon: String, value: Int) {
-    Text(
-        text = "$label $value",
-        fontSize = 16.sp,
-        color = MaterialTheme.colorScheme.onSurface,
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = 8.dp)
-    )
-}
-
-// Main content area
-@Composable
-fun Content() {
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(16.dp)
-    ) {
-        // Hero section with title, tags, buttons, reel
-        HeroSection()
-        
-        // Project cards grid
-        ProjectsGrid()
-        
-        // Demo reel section
-        DemoReel()
-    }
-}
-
-@Composable
-fun HeroSection() {
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = 32.dp)
-    ) {
-        Text(
-            text = "m4sternoob — Game Programmer",
-            style = MaterialTheme.typography.headlineMedium,
-            color = MaterialTheme.colorScheme.primary
+    var userState by remember {
+        mutableStateOf(
+            UserState(
+                xp = 287,
+                gems = 85,
+                streak = 2,
+                hearts = 5,
+                maxHearts = 5,
+                completedUnitIds = setOf(),
+                currentActiveUnitId = 1
+            )
         )
-        
-        Text(
-            text = "72 shipped projects: games and tools in C++, Unreal Engine 5, Unity, Swift and TypeScript",
-            style = MaterialTheme.typography.bodyLarge,
-            color = MaterialTheme.colorScheme.onSurface
+    }
+
+    var currentScreen by remember { mutableStateOf(AppScreen.WORLD_MAP) }
+    var activeUnit by remember { mutableStateOf<UnitModel?>(null) }
+    var currentQuestionIndex by remember { mutableIntStateOf(0) }
+    var correctAnswersInSession by remember { mutableIntStateOf(0) }
+    var guideUnitToDisplay by remember { mutableStateOf<UnitModel?>(null) }
+    var showQuitDialog by remember { mutableStateOf(false) }
+    var showOutOfHeartsDialog by remember { mutableStateOf(false) }
+
+    MaterialTheme(
+        colorScheme = darkColorScheme(
+            background = DuoDarkBg,
+            surface = DuoCardDark,
+            primary = DuoGreen,
+            secondary = DuoBlue
         )
-        
-        // Button group
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(vertical = 24.dp),
-            horizontalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+        Surface(
+            modifier = Modifier.fillMaxSize(),
+            color = DuoDarkBg
         ) {
-            Button(onClick = { /* Play */ }) {
-                Text("Play Free")
-            }
-            Button(onClick = { /* See Worlds */ }) {
-                Text("See Worlds")
-            }
-        }
-    }
-}
+            Column(modifier = Modifier.fillMaxSize()) {
+                // Top Navigation Bar
+                val inLesson = currentScreen == AppScreen.LESSON
+                val totalQuestionsInActiveUnit = activeUnit?.questions?.size ?: 1
+                val lessonProgress = if (inLesson) {
+                    currentQuestionIndex.toFloat() / totalQuestionsInActiveUnit.toFloat()
+                } else 0f
 
-@Composable
-fun ProjectsGrid() {
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(16.dp)
-    ) {
-        Text(
-            text = "Featured Projects",
-            style = MaterialTheme.typography.headlineSmall
-        )
-        
-        // Grid of 3 columns
-        LazyVerticalGrid(
-            columns = GridCells.fixed(3),
-            modifier = Modifier.fillMaxWidth(),
-            content = {
-                // Featured card
-                Card(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 8.dp),
-                    colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.primaryContainer
-                    ),
-                    elevation = CardDefaults.cardElevation(4.dp)
-                ) {
-                    // Flip card with GameHub link
-                    FlipCard(
-                        front = {
-                            CardContent(
-                                title = "GAMEingo",
-                                description = "Duolingo for programming",
-                                image = "gameingo-gif-1.gif"
-                            )
-                        },
-                        back = {
-                            CardContent(
-                                title = "GAMEingo",
-                                description = "C++/DSA learning game",
-                                image = "gameingo-gif-2.gif"
+                TopNavBar(
+                    xp = userState.xp,
+                    gems = userState.gems,
+                    streak = userState.streak,
+                    hearts = userState.hearts,
+                    isLessonMode = inLesson,
+                    lessonProgress = lessonProgress,
+                    onExitLesson = { showQuitDialog = true },
+                    onAvatarClick = {
+                        // Avatar profile info or easter egg
+                        soundManager.playClick()
+                    }
+                )
+
+                // Screens
+                Box(modifier = Modifier.weight(1f)) {
+                    when (currentScreen) {
+                        AppScreen.WORLD_MAP -> {
+                            WorldMapScreen(
+                                units = CurriculumData.units,
+                                completedUnitIds = userState.completedUnitIds,
+                                currentActiveUnitId = userState.currentActiveUnitId,
+                                onStartUnit = { unit ->
+                                    if (userState.hearts <= 0) {
+                                        showOutOfHeartsDialog = true
+                                    } else {
+                                        activeUnit = unit
+                                        currentQuestionIndex = 0
+                                        correctAnswersInSession = 0
+                                        currentScreen = AppScreen.LESSON
+                                    }
+                                },
+                                onOpenGuidebook = { unit ->
+                                    guideUnitToDisplay = unit
+                                }
                             )
                         }
-                    )
+
+                        AppScreen.LESSON -> {
+                            val unit = activeUnit
+                            if (unit != null && currentQuestionIndex < unit.questions.size) {
+                                val question = unit.questions[currentQuestionIndex]
+
+                                LessonScreen(
+                                    question = question,
+                                    questionNumber = currentQuestionIndex + 1,
+                                    totalQuestions = unit.questions.size,
+                                    soundManager = soundManager,
+                                    coroutineScope = coroutineScope,
+                                    onAnswerEvaluated = { isCorrect ->
+                                        if (isCorrect) {
+                                            correctAnswersInSession++
+                                        } else {
+                                            val newHearts = (userState.hearts - question.heartsCost).coerceAtLeast(0)
+                                            userState = userState.copy(hearts = newHearts)
+                                        }
+                                    },
+                                    onContinueNext = {
+                                        if (userState.hearts <= 0) {
+                                            showOutOfHeartsDialog = true
+                                        } else if (currentQuestionIndex + 1 < unit.questions.size) {
+                                            currentQuestionIndex++
+                                        } else {
+                                            // Unit Completed!
+                                            val gainedXp = unit.xpReward
+                                            val gainedGems = 5
+                                            val nextUnitId = (unit.id + 1).coerceAtMost(CurriculumData.units.size)
+                                            userState = userState.copy(
+                                                xp = userState.xp + gainedXp,
+                                                gems = userState.gems + gainedGems,
+                                                streak = userState.streak + 1,
+                                                completedUnitIds = userState.completedUnitIds + unit.id,
+                                                currentActiveUnitId = nextUnitId
+                                            )
+                                            currentScreen = AppScreen.CELEBRATION
+                                        }
+                                    }
+                                )
+                            }
+                        }
+
+                        AppScreen.CELEBRATION -> {
+                            val unit = activeUnit
+                            val totalQ = unit?.questions?.size ?: 1
+                            val accuracy = ((correctAnswersInSession.toFloat() / totalQ.toFloat()) * 100).toInt()
+
+                            CelebrationScreen(
+                                xpEarned = unit?.xpReward ?: 15,
+                                gemsEarned = 5,
+                                accuracyPercent = accuracy,
+                                streakDays = userState.streak,
+                                soundManager = soundManager,
+                                coroutineScope = coroutineScope,
+                                onContinue = {
+                                    currentScreen = AppScreen.WORLD_MAP
+                                }
+                            )
+                        }
+                    }
                 }
-                
-                // Other cards...
             }
-        )
-    }
-}
 
-@Composable
-fun CardContent(title: String, description: String, image: String) {
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(16.dp)
-    ) {
-        Text(text = title, style = MaterialTheme.typography.titleMedium)
-        Text(text = description, style = MaterialTheme.typography.bodySmall, maxLines = 2)
-        Image(
-            painter = painterResource(id = image),
-            contentDescription = title,
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(120.dp)
-                .aspectRatio(16 / 9)
-        }
-    }
-}
+            // Guidebook Dialog Modal
+            guideUnitToDisplay?.let { unit ->
+                GuidebookDialog(
+                    unit = unit,
+                    onDismiss = { guideUnitToDisplay = null }
+                )
+            }
 
-// Demo reel section
-@Composable
-fun DemoReel() {
-    Text(
-        text = "Demo Reel",
-        style = MaterialTheme.typography.headlineSmall
-    )
-    // Add actual video or image here later
-}
+            // Out of Hearts Dialog Modal
+            if (showOutOfHeartsDialog) {
+                RefillHeartsDialog(
+                    userGems = userState.gems,
+                    onRefillWithGems = {
+                        if (userState.gems >= 50) {
+                            userState = userState.copy(
+                                gems = userState.gems - 50,
+                                hearts = userState.maxHearts
+                            )
+                            showOutOfHeartsDialog = false
+                        }
+                    },
+                    onPractice = {
+                        // Refill 1 heart from practice
+                        userState = userState.copy(
+                            hearts = (userState.hearts + 1).coerceAtMost(userState.maxHearts)
+                        )
+                        showOutOfHeartsDialog = false
+                    },
+                    onDismiss = {
+                        showOutOfHeartsDialog = false
+                        currentScreen = AppScreen.WORLD_MAP
+                    }
+                )
+            }
 
-// Preview for design
-@Composable
-fun GameingoAppPreview() {
-    MaterialTheme {
-        Surface {
-            SurfaceContainer(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(16.dp),
-                modifier = Modifier.padding(16.dp)
-            ) {
-                TopAppBar()
-                Content()
+            // Quit Lesson Confirmation Modal
+            if (showQuitDialog) {
+                AlertDialog(
+                    onDismissRequest = { showQuitDialog = false },
+                    containerColor = DuoCardDark,
+                    title = {
+                        Text(
+                            text = "Quit Lesson?",
+                            color = DuoTextLight,
+                            style = MaterialTheme.typography.titleLarge
+                        )
+                    },
+                    text = {
+                        Text(
+                            text = "If you quit now, you'll lose progress on this lesson.",
+                            color = DuoGrayText
+                        )
+                    },
+                    confirmButton = {
+                        DuoButton(
+                            text = "QUIT",
+                            variant = DuoButtonVariant.DANGER,
+                            onClick = {
+                                showQuitDialog = false
+                                currentScreen = AppScreen.WORLD_MAP
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    },
+                    dismissButton = {
+                        DuoButton(
+                            text = "KEEP PLAYING",
+                            variant = DuoButtonVariant.GHOST,
+                            onClick = { showQuitDialog = false },
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                )
             }
         }
     }
