@@ -71,9 +71,14 @@ fun GameingoApp() {
             Column(modifier = Modifier.fillMaxSize()) {
                 // Top Navigation Bar
                 val inLesson = currentScreen == AppScreen.LESSON
-                val totalQuestionsInActiveUnit = activeUnit?.questions?.size ?: 1
+                // An empty unit would divide by zero (NaN/Infinity
+                // progress), and a stale index can pass the end:
+                // keep the bar inside 0..1 either way.
+                val totalQuestionsInActiveUnit =
+                    (activeUnit?.questions?.size ?: 1).coerceAtLeast(1)
                 val lessonProgress = if (inLesson) {
-                    currentQuestionIndex.toFloat() / totalQuestionsInActiveUnit.toFloat()
+                    (currentQuestionIndex.toFloat() /
+                        totalQuestionsInActiveUnit.toFloat()).coerceIn(0f, 1f)
                 } else 0f
 
                 TopNavBar(
