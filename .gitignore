@@ -18,3 +18,10 @@ local.properties
 *.jks
 .DS_Store
 .vscode/
+
+# Signing passwords and local secrets — key.properties sits next to
+# the keystore this file already ignores and holds its passwords
+key.properties
+.env
+.env.*
+!.env.example
